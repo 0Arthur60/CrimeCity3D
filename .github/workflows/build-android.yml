@@ -1,0 +1,96 @@
+name: Build Crime City 3D APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'CrimeCity3D.html'
+      - '.github/workflows/build-android.yml'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create Android app
+        run: |
+          set -eu
+          mkdir -p app/src/main/java/com/crimecity/game app/src/main/assets
+          cp CrimeCity3D.html app/src/main/assets/index.html
+          cat > settings.gradle <<'GRADLE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'CrimeCity3D'
+          include ':app'
+          GRADLE
+          cat > build.gradle <<'GRADLE'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          GRADLE
+          cat > app/build.gradle <<'GRADLE'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.crimecity.game'
+              compileSdk 35
+              defaultConfig { applicationId 'com.crimecity.game'; minSdk 23; targetSdk 35; versionCode 1; versionName '0.1' }
+          }
+          GRADLE
+          cat > app/src/main/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+            <application android:label="Crime City 3D" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:hardwareAccelerated="true" android:allowBackup="false" android:usesCleartextTraffic="false">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          XML
+          cat > app/src/main/java/com/crimecity/game/MainActivity.java <<'JAVA'
+          package com.crimecity.game;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          public class MainActivity extends Activity {
+              private WebView game;
+              @Override public void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  immersive();
+                  game = new WebView(this);
+                  game.setBackgroundColor(0xff101b24);
+                  game.getSettings().setJavaScriptEnabled(true);
+                  game.getSettings().setAllowFileAccess(true);
+                  game.getSettings().setAllowFileAccessFromFileURLs(false);
+                  game.getSettings().setAllowUniversalAccessFromFileURLs(false);
+                  game.getSettings().setBlockNetworkLoads(true);
+                  game.setWebViewClient(new WebViewClient());
+                  setContentView(game);
+                  game.loadUrl("file:///android_asset/index.html");
+              }
+              private void immersive() {
+                  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+              }
+              @Override public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if(focus) immersive(); }
+              @Override protected void onPause() { if(game!=null) game.onPause(); super.onPause(); }
+              @Override protected void onResume() { super.onResume(); if(game!=null) game.onResume(); }
+              @Override protected void onDestroy() { if(game!=null) game.destroy(); super.onDestroy(); }
+          }
+          JAVA
+      - name: Compile debug APK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk CrimeCity3D.apk
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrimeCity3D-Android
+          path: CrimeCity3D.apk
